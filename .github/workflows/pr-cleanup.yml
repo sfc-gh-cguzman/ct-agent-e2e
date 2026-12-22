@@ -1,0 +1,31 @@
+name: pr-cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '0 7 * * *'   # janitor: drop PR clones older than 3 days (missed close events)
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_ROLE: CTG_CI_PR
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+      - name: Drop this PR's environment
+        if: github.event_name == 'pull_request'
+        run: ROLE=CTG_CI_PR scripts/ci/pr_env.sh drop "${{ github.event.pull_request.number }}"
+      - name: Drop stale PR environments
+        if: github.event_name != 'pull_request'
+        run: snow sql -f scripts/ci/drop_stale_pr_envs.sql -x

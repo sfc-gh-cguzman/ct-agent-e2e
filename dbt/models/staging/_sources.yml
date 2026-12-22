@@ -1,0 +1,42 @@
+version: 2
+
+sources:
+  - name: raw
+    database: "{{ env_var('DBT_DATABASE') }}"
+    schema: RAW
+    tables:
+      - name: study_versions
+        description: Append-only version history (hash-deduped) incl. tombstones.
+      - name: study_current
+        description: Current version per NCT ID.
+      - name: nct_aliases
+  - name: ops
+    database: "{{ env_var('DBT_DATABASE') }}"
+    schema: OPS
+    tables:
+      - name: transform_watermark
+      - name: api_schema_snapshots
+      - name: run_log
+  - name: silver
+    description: Published SILVER tables (targets of OPS.PUBLISH_CHANGESET). Read by audit views.
+    database: "{{ env_var('DBT_DATABASE') }}"
+    schema: SILVER
+    tables:
+      - name: studies
+      - name: study_history
+  - name: gold
+    database: "{{ env_var('DBT_DATABASE') }}"
+    schema: GOLD
+    tables:
+      - name: fact_study
+      - name: fact_study_v1
+        description: Published dbt fact (OPS.PUBLISH_CHANGESET target). Baseline for the Spark parity test.
+  - name: gold_stage
+    description: Non-dbt objects in GOLD_STAGE.
+    database: "{{ env_var('DBT_DATABASE') }}"
+    schema: GOLD_STAGE
+    tables:
+      - name: fact_study_spark
+        description: >
+          PySpark port of fact_study_v1 (spark/fact_study_v1.py, Snowpark Connect), full rebuild from SILVER.
+          Must equal GOLD.FACT_STUDY_V1 - see tests/assert_fact_study_spark_parity.sql.

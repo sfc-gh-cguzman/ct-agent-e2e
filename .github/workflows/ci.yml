@@ -1,0 +1,89 @@
+name: ci
+
+# Pull-request checks. Nothing here writes to CTG_PROD.
+#   static   - ruff, pytest, dbt parse, contracts -> prod DDL in sync
+#   plan     - DCM plan against PROD (read-only) + destructive-change guard
+#   pr-env   - zero-copy clone of PROD, PR's dbt project, slim build (+state:modified+) on a
+#              sample, audit gate. Dropped when the PR closes (pr-cleanup.yml).
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_ROLE: CTG_CI_PR
+  SNOWFLAKE_WAREHOUSE: CTG_TRANSFORM_WH
+  DBT_DATABASE: CTG_PROD
+  DBT_ROLE: CTG_CI_PR
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Lint
+        run: uvx ruff check .
+      - name: Unit tests (ingest bundle, CI scripts)
+        run: uv run --python 3.12 --with pytest --with pyyaml --no-project pytest -q tests
+      - name: dbt parse (no connection)
+        run: uv run --python 3.12 --with "dbt-core~=1.9.4" --with "dbt-snowflake~=1.9.0" --no-project dbt parse --project-dir dbt --profiles-dir dbt
+      - name: Prod DDL generated from contracts is committed
+        run: uv run --python 3.12 --with pyyaml --no-project python scripts/gen_prod_ddl.py --check
+
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+      - name: DCM plan (PROD, read-only)
+        working-directory: dcm
+        run: snow dcm plan --target PROD --save-output -x
+      - name: Destructive change guard
+        run: |
+          python3 scripts/ci/check_dcm_plan.py dcm/out/plan_result.json \
+            ${{ contains(github.event.pull_request.labels.*.name, 'allow-destructive-dcm') && '--allow-drop' || '' }}
+
+  pr-env:
+    if: github.event_name == 'pull_request'
+    needs: static
+    runs-on: ubuntu-latest
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      ROLE: CTG_CI_PR
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+      - uses: astral-sh/setup-uv@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+      - name: Slim selection (+state:modified+ vs base)
+        id: sel
+        run: |
+          uv venv -q .venv && uv pip install -q --python .venv "dbt-core~=1.9.4" "dbt-snowflake~=1.9.0"
+          SEL=$(DBT=.venv/bin/dbt python3 scripts/ci/state_select.py --base-dir .base)
+          echo "models=$SEL" >> "$GITHUB_OUTPUT"
+          echo "Selected: ${SEL:-<none>}"
+      - name: Create PR environment (zero-copy clone of PROD)
+        if: steps.sel.outputs.models != ''
+        run: scripts/ci/pr_env.sh create "$PR"
+      - name: Build + audit gate on a sample
+        if: steps.sel.outputs.models != ''
+        run: scripts/ci/pr_env.sh build "$PR" "${{ steps.sel.outputs.models }}" 2000

@@ -1,0 +1,16 @@
+query_id,query,expected_nct_id,filter_json
+q01,PARTNER 3 SAPIEN 3 transcatheter valve low risk aortic stenosis,NCT02675114,
+q02,Evolut TAVR in low surgical risk patients,NCT02701283,
+q03,MitraClip for heart failure with functional mitral regurgitation,NCT01626079,
+q04,TRILUMINATE tricuspid edge-to-edge repair pivotal,NCT03904147,
+q05,PASCAL transcatheter mitral repair degenerative MR pivotal trial,NCT03706833,
+q06,Intrepid transcatheter mitral valve replacement severe mitral regurgitation,NCT03242642,"{""@eq"": {""lead_sponsor_class"": ""INDUSTRY""}}"
+q07,pembrolizumab plus pemetrexed platinum first-line nonsquamous NSCLC,NCT02578680,
+q08,intensive versus standard systolic blood pressure target,NCT01206062,
+q09,mRNA vaccine against COVID-19 safety immunogenicity efficacy,NCT04368728,
+q10,RECOVERY randomised evaluation of COVID-19 therapies,NCT04381936,
+q11,ranibizumab diabetic macular edema treat and extend,NCT02032173,
+q12,topotecan added to carboplatin paclitaxel advanced ovarian cancer,NCT00006454,
+q13,SPRINT trial,NCT01206062,
+q14,COAPT trial,NCT01626079,
+q15,CONSTELLATION Lucentis,NCT02032173,

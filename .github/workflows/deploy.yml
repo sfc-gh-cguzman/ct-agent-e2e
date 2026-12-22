@@ -1,0 +1,64 @@
+name: deploy
+
+# Deploy main to PROD, in dependency order:
+#   1. DCM plan + guard + deploy (infra, prod tables generated from contracts, publish proc,
+#      tasks, alerts, semantic view, DMFs)
+#   2. post_deploy_pipeline.sql (Cortex Search service; IF NOT EXISTS)
+#   3. Code Bundle new version (CTG_INGEST, default = LAST)
+#   4. dbt project new version (CTG_DBT)
+#   5. AI eval gate against PROD (search recall, semantic-view consistency)
+# ACCOUNTADMIN companion scripts (bootstrap/*, dcm/post_deploy.sql) are applied by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_ROLE: CTG_PIPELINE_ADMIN
+  SNOWFLAKE_WAREHOUSE: CTG_TRANSFORM_WH
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+
+      - name: Prod DDL in sync with contracts
+        run: uv run --python 3.12 --with pyyaml --no-project python scripts/gen_prod_ddl.py --check
+
+      - name: DCM plan + guard
+        run: |
+          (cd dcm && snow dcm plan --target PROD --save-output -x)
+          python3 scripts/ci/check_dcm_plan.py dcm/out/plan_result.json \
+            ${{ contains(github.event.head_commit.message, '[allow-destructive-dcm]') && '--allow-drop' || '' }}
+
+      - name: DCM deploy
+        working-directory: dcm
+        run: snow dcm deploy --target PROD --alias "git-${GITHUB_SHA::12}" -x
+
+      - name: Pipeline companion objects (Cortex Search)
+        run: snow sql -f dcm/post_deploy_pipeline.sql -x
+
+      - name: Code Bundle version
+        run: scripts/deploy_bundle.sh "git-${GITHUB_SHA::12}"
+
+      - name: dbt project version
+        run: snow dbt deploy CTG_DBT --source dbt --database CTG_PROD --schema OPS -x
+
+      - name: AI eval gate (PROD)
+        run: uv run --python 3.12 --with pyyaml --no-project python evals/run_evals.py --git-sha "$GITHUB_SHA" --gate

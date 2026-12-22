@@ -1,0 +1,41 @@
+manifest_version: 2
+type: DCM_PROJECT
+default_target: 'PROD'
+
+targets:
+  PROD:
+    account_identifier: <ORGNAME>-<ACCOUNTNAME>
+    project_name: 'CTG_ADMIN.PROJECTS.CTG_PIPELINE_PROD'
+    project_owner: CTG_PIPELINE_ADMIN
+    templating_config: 'PROD'
+
+templating:
+  defaults:
+    db: 'CTG_PROD'
+    # FALSE when the DB is the project's parent (it cannot DEFINE it) or pre-exists.
+    manage_database: true
+    # FALSE when the owner role has no CREATE ROLE: access is database roles only.
+    account_roles: true
+    # FALSE when the owner role has no CREATE WAREHOUSE: ingest_wh / transform_wh must pre-exist.
+    manage_warehouses: true
+    # FALSE without EXECUTE ALERT + an email integration: no alerts, finalizer logs only.
+    alerts: true
+    # FALSE without EXECUTE DATA METRIC FUNCTION / SNOWFLAKE.LOCAL access: no DMF expectations.
+    dmfs: true
+    # FALSE without IMPORTED PRIVILEGES on SNOWFLAKE: no OPS.V_COST_* views.
+    account_usage: true
+    # Time Travel on the persistent schemas (capped at 1 on Standard Edition accounts).
+    retention_days: 7
+    owner_role: 'CTG_PIPELINE_ADMIN'
+    ingest_wh: 'CTG_INGEST_WH'
+    transform_wh: 'CTG_TRANSFORM_WH'
+    ingest_wh_size: 'XSMALL'
+    transform_wh_size: 'SMALL'
+    eai: 'CTG_CTGOV_EAI'
+    email_integration: 'CTG_EMAIL_INT'
+    alert_recipient: 'alerts@example.com'
+    daily_cron: 'USING CRON 30 15 * * * UTC'
+    slo_cron: 'USING CRON 0 * * * * UTC'
+    slo_max_lag_hours: 30
+  configurations:
+    PROD: {}

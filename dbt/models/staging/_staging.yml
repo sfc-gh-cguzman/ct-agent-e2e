@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: changeset
+    description: >
+      NCT IDs to rebuild in this run (loaded after OPS.TRANSFORM_WATERMARK.published_through).
+      OPS.PUBLISH_CHANGESET deletes prod rows by this key set.
+    columns:
+      - name: nct_id
+        data_tests: [not_null, unique]
+      - name: is_deleted
+        data_tests: [not_null]
+      - name: max_loaded_at
+        data_tests: [not_null]
+      - name: change_type
+        data_tests:
+          - accepted_values:
+              values: ['initial', 'new', 'updated', 'deleted']

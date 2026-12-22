@@ -1,0 +1,30 @@
+version: 2
+
+seeds:
+  - name: ctgov_consumed_modules
+    description: >
+      API modules SILVER reads (derived from the model SQL). A removal or type change inside one
+      of these is a breaking drift; see ops.api_schema_drift.
+    config:
+      column_types: {module_path: varchar}
+  - name: publish_manifest
+    description: >
+      One row per published table: which stage relation feeds which prod table, the publish
+      strategy, and the key. Read by OPS.PUBLISH_CHANGESET and scripts/gen_prod_ddl.py.
+      by_nct = delete changeset NCT IDs then insert the slice; merge = upsert on key (dimensions
+      whose rows are shared across studies); full = replace the whole table (small aggregates).
+    config:
+      column_types:
+        model: varchar
+        layer: varchar
+        prod_schema: varchar
+        prod_table: varchar
+        strategy: varchar
+        merge_key: varchar
+        publish_order: number
+
+models:
+  - name: api_schema_drift
+    description: Field- and enum-level diff between the two latest CT.gov API schema snapshots.
+    data_tests:
+      - no_breaking_api_drift

@@ -1,0 +1,57 @@
+name: ctg
+version: '1.0.0'
+config-version: 2
+profile: ctg
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: "target"
+
+vars:
+  # 'incremental' = build only the changeset (studies loaded since OPS.TRANSFORM_WATERMARK).
+  # 'initial'     = build every study (first load / disaster rebuild).
+  mode: incremental
+  pipeline: ctg
+  # CI/PR: build only N studies from the changeset (unset = all).
+  sample_rows: null
+
+models:
+  ctg:
+    +persist_docs: {relation: true, columns: true}
+    +query_tag: '{"app":"ctg","layer":"transform","run_id":"{{ var("run_id", "manual") }}"}'
+    staging:
+      +materialized: ephemeral
+      changeset:
+        +materialized: table
+        +schema: SILVER_STAGE
+    silver:
+      +materialized: table
+      +schema: SILVER_STAGE
+      +tags: [silver, publish]
+    gold:
+      +materialized: table
+      +schema: GOLD_STAGE
+      +tags: [gold, publish]
+    audit:
+      +materialized: view
+      +schema: SILVER_STAGE
+      +tags: [audit]
+    ops:
+      +materialized: view
+      +schema: OPS
+      +tags: [ops]
+    post_publish:
+      +materialized: table
+      +schema: GOLD
+      +tags: [post_publish]
+
+seeds:
+  ctg:
+    +schema: OPS
+    +quote_columns: false
+
+tests:
+  ctg:
+    +store_failures: false

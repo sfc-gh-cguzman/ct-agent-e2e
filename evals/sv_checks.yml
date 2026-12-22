@@ -1,0 +1,59 @@
+# Semantic view vs. direct-SQL consistency checks. Each pair must return identical rows.
+# {db} is substituted by run_evals.py.
+checks:
+  - name: total_studies
+    semantic_view_sql: |
+      SELECT study_count FROM SEMANTIC_VIEW({db}.GOLD.CTG_STUDIES_SV METRICS study.study_count)
+    reference_sql: |
+      SELECT COUNT(*) FROM {db}.SILVER.STUDIES
+
+  - name: studies_by_status_group_top5
+    semantic_view_sql: |
+      SELECT status_group, study_count FROM SEMANTIC_VIEW({db}.GOLD.CTG_STUDIES_SV
+        DIMENSIONS study.status_group METRICS study.study_count)
+      ORDER BY study_count DESC, status_group LIMIT 5
+    reference_sql: |
+      SELECT status_group, COUNT(*) n FROM {db}.GOLD.FACT_STUDY_V1 GROUP BY 1 ORDER BY n DESC, status_group LIMIT 5
+
+  - name: recruiting_interventional_phase3
+    semantic_view_sql: |
+      SELECT study_count FROM SEMANTIC_VIEW({db}.GOLD.CTG_STUDIES_SV METRICS study.study_count
+        WHERE study.overall_status = 'RECRUITING' AND study.study_type = 'INTERVENTIONAL' AND study.phase = 'PHASE3')
+    reference_sql: |
+      SELECT COUNT(*) FROM {db}.SILVER.STUDIES
+      WHERE overall_status = 'RECRUITING' AND study_type = 'INTERVENTIONAL' AND phase = 'PHASE3'
+
+  - name: industry_enrollment_2024
+    semantic_view_sql: |
+      SELECT total_enrollment FROM SEMANTIC_VIEW({db}.GOLD.CTG_STUDIES_SV METRICS study.total_enrollment
+        WHERE study.lead_sponsor_class = 'INDUSTRY' AND study.start_year = 2024)
+    reference_sql: |
+      SELECT SUM(s.enrollment) FROM {db}.SILVER.STUDIES s
+      JOIN {db}.SILVER.SPONSORS sp ON sp.nct_id = s.nct_id AND sp.lead_or_collaborator = 'lead'
+      WHERE sp.agency_class = 'INDUSTRY' AND YEAR(s.start_date) = 2024
+
+  # Consumer contract (Marketplace listing): SHARE.CTG_STUDIES_SV over the SHARE views.
+  - name: share_total_studies
+    semantic_view_sql: |
+      SELECT study_count FROM SEMANTIC_VIEW({db}.SHARE.CTG_STUDIES_SV METRICS study.study_count)
+    reference_sql: |
+      SELECT COUNT(*) FROM {db}.SILVER.STUDIES
+
+  - name: share_recruiting_us_sites_by_country
+    semantic_view_sql: |
+      SELECT country, study_count FROM SEMANTIC_VIEW({db}.SHARE.CTG_STUDIES_SV
+        DIMENSIONS study_site.country METRICS study.study_count
+        WHERE study.overall_status = 'RECRUITING' AND study_site.country = 'United States')
+    reference_sql: |
+      SELECT f.country, COUNT(DISTINCT f.nct_id) FROM {db}.SILVER.FACILITIES f
+      JOIN {db}.SILVER.STUDIES s USING (nct_id)
+      WHERE s.overall_status = 'RECRUITING' AND f.country = 'United States' GROUP BY 1
+
+  - name: share_industry_lead_sponsor_studies_2024
+    semantic_view_sql: |
+      SELECT study_count FROM SEMANTIC_VIEW({db}.SHARE.CTG_STUDIES_SV METRICS study.study_count
+        WHERE study_sponsor.sponsor_role = 'lead' AND study_sponsor.agency_class = 'INDUSTRY' AND study.start_year = 2024)
+    reference_sql: |
+      SELECT COUNT(DISTINCT s.nct_id) FROM {db}.SILVER.STUDIES s
+      JOIN {db}.SILVER.SPONSORS sp ON sp.nct_id = s.nct_id AND sp.lead_or_collaborator = 'lead'
+      WHERE sp.agency_class = 'INDUSTRY' AND YEAR(s.start_date) = 2024

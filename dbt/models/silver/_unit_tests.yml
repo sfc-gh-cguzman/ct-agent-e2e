@@ -1,0 +1,104 @@
+version: 2
+
+unit_tests:
+  - name: study_history_collapses_noop_versions_and_closes_on_tombstone
+    description: >
+      v2 differs from v1 only outside tracked attributes (same attr_hash) -> collapsed.
+      v3 changes status -> new row. Tombstone -> final row, not current.
+    model: study_history
+    given:
+      - input: ref('changeset')
+        rows:
+          - {nct_id: NCT00000001, is_deleted: true, max_loaded_at: '2024-04-05 00:00:00', change_type: deleted}
+      - input: source('raw', 'study_versions')
+        format: sql
+        rows: |
+          select 'NCT00000001' as nct_id, 'h1' as version_hash, '2024-01-01'::date as last_update_post_date,
+                 '2024-01-01'::date as first_post_date, false as is_deleted,
+                 parse_json('{"protocolSection":{"statusModule":{"overallStatus":"RECRUITING"},"designModule":{"phases":["PHASE2"],"enrollmentInfo":{"count":100,"type":"ESTIMATED"}}}}') as payload,
+                 'r1' as run_id, null as src_file, '2024-01-02 00:00:00'::timestamp_ntz as loaded_at
+          union all
+          select 'NCT00000001', 'h2', '2024-02-01'::date, '2024-01-01'::date, false,
+                 parse_json('{"protocolSection":{"statusModule":{"overallStatus":"RECRUITING"},"designModule":{"phases":["PHASE2"],"enrollmentInfo":{"count":100,"type":"ESTIMATED"}},"descriptionModule":{"briefSummary":"edited"}}}'),
+                 'r2', null, '2024-02-02 00:00:00'::timestamp_ntz
+          union all
+          select 'NCT00000001', 'h3', '2024-03-01'::date, '2024-01-01'::date, false,
+                 parse_json('{"protocolSection":{"statusModule":{"overallStatus":"COMPLETED"},"designModule":{"phases":["PHASE2"],"enrollmentInfo":{"count":96,"type":"ACTUAL"}}}}'),
+                 'r3', null, '2024-03-02 00:00:00'::timestamp_ntz
+          union all
+          select 'NCT00000001', 'DELETED', '2024-03-01'::date, '2024-01-01'::date, true, null,
+                 'r4', null, '2024-04-05 00:00:00'::timestamp_ntz
+    expect:
+      rows:
+        - {nct_id: NCT00000001, valid_from: '2024-01-01', valid_to: '2024-03-01', is_current: false, is_deleted: false, overall_status: RECRUITING, enrollment: 100}
+        - {nct_id: NCT00000001, valid_from: '2024-03-01', valid_to: '2024-04-05', is_current: false, is_deleted: false, overall_status: COMPLETED, enrollment: 96}
+        - {nct_id: NCT00000001, valid_from: '2024-04-05', valid_to: null, is_current: false, is_deleted: true, overall_status: null, enrollment: null}
+
+  - name: study_history_current_row_is_open
+    model: study_history
+    given:
+      - input: ref('changeset')
+        rows:
+          - {nct_id: NCT00000002, is_deleted: false, max_loaded_at: '2024-01-02 00:00:00', change_type: new}
+      - input: source('raw', 'study_versions')
+        format: sql
+        rows: |
+          select 'NCT00000002' as nct_id, 'h1' as version_hash, '2024-01-01'::date as last_update_post_date,
+                 '2024-01-01'::date as first_post_date, false as is_deleted,
+                 parse_json('{"protocolSection":{"statusModule":{"overallStatus":"NOT_YET_RECRUITING"}}}') as payload,
+                 'r1' as run_id, null as src_file, '2024-01-02 00:00:00'::timestamp_ntz as loaded_at
+    expect:
+      rows:
+        - {nct_id: NCT00000002, valid_from: '2024-01-01', valid_to: null, is_current: true, overall_status: NOT_YET_RECRUITING}
+
+  - name: status_events_emit_first_seen_change_and_deletion
+    model: study_status_events
+    given:
+      - input: ref('study_history')
+        rows:
+          - {nct_id: NCT00000001, valid_from: '2024-01-01', is_deleted: false, overall_status: RECRUITING}
+          - {nct_id: NCT00000001, valid_from: '2024-02-01', is_deleted: false, overall_status: RECRUITING}
+          - {nct_id: NCT00000001, valid_from: '2024-03-01', is_deleted: false, overall_status: COMPLETED}
+          - {nct_id: NCT00000001, valid_from: '2024-04-05', is_deleted: true, overall_status: null}
+    expect:
+      rows:
+        - {nct_id: NCT00000001, event_date: '2024-01-01', from_status: null, to_status: RECRUITING, event_type: first_seen}
+        - {nct_id: NCT00000001, event_date: '2024-03-01', from_status: RECRUITING, to_status: COMPLETED, event_type: status_change}
+        - {nct_id: NCT00000001, event_date: '2024-04-05', from_status: COMPLETED, to_status: DELETED, event_type: deleted}
+
+  - name: eligibility_age_and_std_ages
+    model: eligibilities
+    given:
+      - input: ref('stg_study')
+        format: sql
+        rows: |
+          select 'NCT00000003' as nct_id,
+                 parse_json('{"protocolSection":{"eligibilityModule":{"sex":"ALL","minimumAge":"18 Years","stdAges":["ADULT","OLDER_ADULT"]}}}') as p,
+                 'h' as version_hash, '2024-01-01'::timestamp_ntz as loaded_at
+    expect:
+      rows:
+        - {nct_id: NCT00000003, gender: ALL, minimum_age: 18 Years, maximum_age: N/A, adult: true, child: false, older_adult: true}
+
+  - name: studies_phase_formatting
+    description: "Multi-phase arrays join with '/'; interventional studies without phases are 'NA'; month-precision dates resolve to the last day of the month (AACT parity)."
+    model: studies
+    given:
+      - input: ref('stg_study')
+        format: sql
+        rows: |
+          select 'NCT00000004' as nct_id,
+                 parse_json('{"protocolSection":{"designModule":{"studyType":"INTERVENTIONAL","phases":["PHASE1","PHASE2"]},"statusModule":{"startDateStruct":{"date":"2024-05"}}}}') as p,
+                 'h' as version_hash, '2024-01-01'::timestamp_ntz as loaded_at
+          union all
+          select 'NCT00000005',
+                 parse_json('{"protocolSection":{"designModule":{"studyType":"INTERVENTIONAL"}}}'),
+                 'h', '2024-01-01'::timestamp_ntz
+          union all
+          select 'NCT00000006',
+                 parse_json('{"protocolSection":{"designModule":{"studyType":"OBSERVATIONAL"}}}'),
+                 'h', '2024-01-01'::timestamp_ntz
+    expect:
+      rows:
+        - {nct_id: NCT00000004, phase: PHASE1/PHASE2, start_date: '2024-05-31', start_month_year: '2024-05'}
+        - {nct_id: NCT00000005, phase: NA, start_date: null, start_month_year: null}
+        - {nct_id: NCT00000006, phase: null, start_date: null, start_month_year: null}
