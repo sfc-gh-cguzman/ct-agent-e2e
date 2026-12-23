@@ -10,8 +10,9 @@ name: deploy
 # ACCOUNTADMIN companion scripts (bootstrap/*, dcm/post_deploy.sql) are applied by hand.
 
 on:
-  push:
-    branches: [main]
+  # Manual only. To deploy on merge to main, uncomment:
+  # push:
+  #   branches: [main]
   workflow_dispatch:
 
 concurrency:

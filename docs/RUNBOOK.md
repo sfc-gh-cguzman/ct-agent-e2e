@@ -139,3 +139,4 @@ Before step 1, replace `alerts@example.com` (bootstrap, `dcm/manifest.yml`,
 7. `snow sql -c <conn> -f dcm/post_deploy_pipeline.sql -D db=CTG_PROD -D role=CTG_PIPELINE_ADMIN -D transform_wh=CTG_TRANSFORM_WH` (search)
 8. CI: set `<OWNER>/<REPO>` in `bootstrap/10_ci_oidc.sql`, apply as ACCOUNTADMIN, and set the
    GitHub repository variable `SNOWFLAKE_ACCOUNT` (the only connection setting the workflows need).
+   Workflows ship manual-only (`workflow_dispatch`); uncomment the `on:` triggers to run them on PRs / merges.

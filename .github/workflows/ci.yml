@@ -7,7 +7,8 @@ name: ci
 #              sample, audit gate. Dropped when the PR closes (pr-cleanup.yml).
 
 on:
-  pull_request:
+  # Manual only. To enable PR checks, uncomment:
+  # pull_request:
   workflow_dispatch:
 
 concurrency:
